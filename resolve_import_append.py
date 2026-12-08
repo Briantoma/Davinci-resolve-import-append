@@ -63,7 +63,7 @@ OVERRIDE_CUTOFF_HOUR = 6
 DAY_FOLDER_RE = re.compile(r"^(\d{8})_")
 
 DEFAULT_EXTENSIONS = ["mxf", "mov", "arx", "ari", "r3d", "mp4", "dpx", "exr",
-                      "wav", "braw", "dng"]
+                      "wav", "braw", "dng", "cine"]
 NOT_ON_TIMELINE = ("wav",)
 
 # Where Append It keeps its settings. The most recently written file wins.

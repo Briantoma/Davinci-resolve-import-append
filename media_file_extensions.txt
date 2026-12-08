@@ -9,3 +9,4 @@ exr
 wav
 braw
 dng
+cine
