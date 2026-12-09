@@ -91,6 +91,10 @@ To import more file types, add their extensions to `media_file_extensions.txt`.
 
 ## Notes
 
+* Resolve is frozen for the whole of each import call, so cards are imported
+  in batches of about 8 files (a folder is never split). If an import dies
+  half way, the empty card bin it leaves is reused on the next run instead of
+  counting as already imported.
 * Appends only ever go at the end. If cards finish offloading out of order,
   they land in the order they arrived.
 * The Resolve API has no undo grouping, so undoing one append takes several

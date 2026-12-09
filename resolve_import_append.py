@@ -44,9 +44,10 @@ import os
 import re
 import subprocess
 import sys
+import time
 import traceback
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -65,6 +66,10 @@ DAY_FOLDER_RE = re.compile(r"^(\d{8})_")
 DEFAULT_EXTENSIONS = ["mxf", "mov", "arx", "ari", "r3d", "mp4", "dpx", "exr",
                       "wav", "braw", "dng", "cine"]
 NOT_ON_TIMELINE = ("wav",)
+
+# About this many files per ImportMedia call (a folder is never split). Resolve is frozen for the whole of each call,
+# so smaller batches keep every freeze short.
+IMPORT_BATCH = 8
 
 # Where Append It keeps its settings. The most recently written file wins.
 APPEND_IT_DIR = os.path.expanduser(
@@ -902,25 +907,76 @@ def create_timeline(media_pool, day_bin, day_folder):
     return tl
 
 
+def find_bin(folder, name):
+    for b in sub_bins(folder):
+        if b.GetName() == name:
+            return b
+    return None
+
+
+def bin_is_empty(folder):
+    return not as_list(folder.GetClipList()) and not sub_bins(folder)
+
+
+def import_batches(files):
+    """Groups of about IMPORT_BATCH files. A folder is never split, so R3D
+    spans and DPX/EXR image sequences reach Resolve in one call."""
+    by_dir = {}
+    for f in files:
+        by_dir.setdefault(os.path.dirname(f), []).append(f)
+    batches, current = [], []
+    for folder in sorted(by_dir):
+        if current and len(current) + len(by_dir[folder]) > IMPORT_BATCH:
+            batches.append(current)
+            current = []
+        current = current + by_dir[folder]
+    if current:
+        batches.append(current)
+    return batches
+
+
 def import_card(media_pool, day_bin, card_path, extensions):
-    """Returns the imported MediaPoolItems, or raises Skip."""
+    """Returns the imported MediaPoolItems, or raises Skip.
+
+    An empty card bin is what an import that died half way leaves behind
+    (Resolve quit or hung during ImportMedia), so it is reused rather than
+    treated as already imported.
+    """
     name = os.path.basename(card_path)
     files = media_files(card_path, extensions)
     if not files:
         raise Skip("no media files in %s" % name)
     root = media_pool.GetRootFolder()
-    if any(b.GetName() == name for b in sub_bins(day_bin)) or \
-            any(b.GetName() == name for b in sub_bins(root)):
+    card_bin = find_bin(day_bin, name)
+    if card_bin is not None and not bin_is_empty(card_bin):
         raise Skip("%s already imported" % name)
-    card_bin = media_pool.AddSubFolder(day_bin, name)
-    if not card_bin:
-        raise Skip("could not create bin %s" % name)
+    if card_bin is None and find_bin(root, name) is not None:
+        raise Skip("%s already imported (bin at the root)" % name)
+    if card_bin is None:
+        card_bin = media_pool.AddSubFolder(day_bin, name)
+        if not card_bin:
+            raise Skip("could not create bin %s" % name)
+    else:
+        log("reusing empty bin %s left by an earlier run" % name)
+
     media_pool.SetCurrentFolder(card_bin)
-    clips = as_list(media_pool.ImportMedia(files))
+    clips = []
+    for batch in import_batches(files):
+        started = time.time()
+        got = as_list(media_pool.ImportMedia(batch))
+        log("  imported %d of %d file(s) in %.1f s"
+            % (len(got), len(batch), time.time() - started))
+        clips.extend(got)
     if not clips:
+        try:
+            if bin_is_empty(card_bin):
+                media_pool.DeleteFolders([card_bin])
+                log("removed empty bin %s" % name)
+        except Exception:
+            pass
         raise Skip("Resolve imported nothing from %s" % name)
-    log("imported %d clip(s) from %s into %s/%s"
-        % (len(clips), card_path, day_bin.GetName(), name))
+    log("imported %d clip(s) from %d file(s) in %s into %s/%s"
+        % (len(clips), len(files), card_path, day_bin.GetName(), name))
     return clips
 
 
