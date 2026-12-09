@@ -47,7 +47,7 @@ import sys
 import time
 import traceback
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -960,6 +960,8 @@ def import_card(media_pool, day_bin, card_path, extensions):
         log("reusing empty bin %s left by an earlier run" % name)
 
     media_pool.SetCurrentFolder(card_bin)
+    notify("Importing %s (%d files). Resolve may stop responding for a "
+           "few seconds at a time; let it finish." % (name, len(files)))
     clips = []
     for batch in import_batches(files):
         started = time.time()
